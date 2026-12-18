@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: setup data eda test lint
+.PHONY: setup data eda segments notebooks test lint
 
 setup:
 	python3 -m venv .venv
@@ -11,6 +11,12 @@ data:
 
 eda: data
 	.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda_cleaning.ipynb
+
+segments: data
+	$(PY) -m src.segmentation
+
+notebooks: segments
+	.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
 
 test:
 	.venv/bin/pytest -q
