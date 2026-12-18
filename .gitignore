@@ -1,4 +1,5 @@
-data/
+# Solo la cartella dati di primo livello: dashboard/data/ va versionata.
+/data/
 .venv/
 .ipynb_checkpoints/
 __pycache__/
@@ -6,3 +7,6 @@ __pycache__/
 # File di configurazione di Claude Code (restano solo in locale)
 CLAUDE.md
 .claude/
+
+# Configurazione locale dell editor
+.vscode/

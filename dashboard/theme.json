@@ -1,0 +1,12 @@
+{
+  "name": "Retail churn",
+  "dataColors": ["#257de0", "#f47230", "#00b894", "#f2a600", "#b8b8b8"],
+  "background": "#ffffff",
+  "foreground": "#1a1a1a",
+  "tableAccent": "#257de0",
+  "textClasses": {
+    "title": { "fontFace": "Segoe UI Semibold", "fontSize": 14, "color": "#1a1a1a" },
+    "label": { "fontFace": "Segoe UI", "fontSize": 10, "color": "#666666" },
+    "callout": { "fontFace": "Segoe UI Semibold", "fontSize": 28, "color": "#1a1a1a" }
+  }
+}
