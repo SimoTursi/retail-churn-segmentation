@@ -46,6 +46,19 @@ def _data_end(sales: pd.DataFrame) -> pd.Timestamp:
     return sales["invoice_date"].max().normalize() + pd.Timedelta(days=1)
 
 
+def active_customers(
+    sales: pd.DataFrame,
+    cutoff: pd.Timestamp,
+    lookback_days: int = LOOKBACK_DAYS,
+) -> pd.Index:
+    """Clienti con almeno un acquisto nei `lookback_days` prima di `cutoff`."""
+    cutoff = pd.Timestamp(cutoff).normalize()
+    past = sales[sales["invoice_date"] < cutoff]
+    last_purchase = past.groupby("customer_id")["invoice_date"].max()
+    active_since = cutoff - pd.Timedelta(days=lookback_days)
+    return last_purchase[last_purchase >= active_since].index
+
+
 def churn_labels(
     sales: pd.DataFrame,
     cutoff: pd.Timestamp,
@@ -66,11 +79,7 @@ def churn_labels(
             "va oltre la fine dei dati: l'etichetta sarebbe incompleta."
         )
 
-    past = sales[sales["invoice_date"] < cutoff]
-    last_purchase = past.groupby("customer_id")["invoice_date"].max()
-    active_since = cutoff - pd.Timedelta(days=lookback_days)
-    population = last_purchase[last_purchase >= active_since].index
-
+    population = active_customers(sales, cutoff, lookback_days)
     in_window = sales[
         (sales["invoice_date"] >= cutoff) & (sales["invoice_date"] < window_end)
     ]

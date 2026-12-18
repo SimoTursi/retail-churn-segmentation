@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from src.churn import (
+    active_customers,
     build_churn_dataset,
     build_training_set,
     churn_labels,
@@ -123,6 +124,17 @@ def test_incomplete_label_window_raises(sales):
     late_cutoff = pd.Timestamp("2011-05-01")  # + 90 giorni va oltre la fine dei dati
     with pytest.raises(ValueError, match="finestra"):
         churn_labels(sales, late_cutoff, HORIZON)
+
+
+def test_active_customers_need_no_label_window(sales):
+    # alla fine dei dati non c'è una finestra per l'etichetta, ma i clienti attivi sì
+    end = pd.Timestamp("2011-07-01")
+    assert sorted(active_customers(sales, end)) == [1, 2, 3, 5]
+
+
+def test_active_customers_are_the_labelled_population(sales):
+    labels = churn_labels(sales, CUTOFF, HORIZON)
+    assert sorted(active_customers(sales, CUTOFF)) == sorted(labels.index)
 
 
 # --- build_churn_dataset: niente data leakage -------------------------------

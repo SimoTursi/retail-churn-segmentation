@@ -6,6 +6,8 @@ requires-python = ">=3.11"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# Avviso interno di lifetimes (opzione di pandas deprecata), non del nostro codice.
+filterwarnings = ["ignore:.*mode.chained_assignment.*"]
 
 [tool.ruff]
 line-length = 88

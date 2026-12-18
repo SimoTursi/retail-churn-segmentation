@@ -53,3 +53,18 @@ def save_fig(fig, name: str) -> Path:
     path = FIGURES_DIR / f"{name}.png"
     fig.savefig(path)
     return path
+
+
+# Etichette in inglese per le figure mostrate nel README.
+EN_LABELS = {
+    "Migliori clienti": "Best customers",
+    "In calo": "Slipping",
+    "Recenti occasionali": "Recent, occasional",
+    "Persi": "Lost",
+    "Offerta forte": "Strong offer",
+    "Offerta leggera": "Light offer",
+    "Nessuna azione": "No action",
+    "Logistica": "Logistic regression",
+    "XGBoost": "XGBoost",
+    "Baseline: recency": "Baseline: recency",
+}

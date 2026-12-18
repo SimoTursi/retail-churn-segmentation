@@ -11,3 +11,4 @@ pytest
 nbformat
 nbconvert
 shap
+lifetimes
