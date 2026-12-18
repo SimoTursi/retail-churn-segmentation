@@ -2,3 +2,7 @@ data/
 .venv/
 .ipynb_checkpoints/
 __pycache__/
+
+# File di configurazione di Claude Code (restano solo in locale)
+CLAUDE.md
+.claude/

@@ -1,6 +1,9 @@
 PY := .venv/bin/python
 
-.PHONY: setup data eda segments churn train targets notebooks test lint
+# Riproduce tutto: dati puliti, segmenti, modello, offerte, notebook e figure.
+all: targets notebooks test
+
+.PHONY: all setup data eda segments train targets notebooks test lint
 
 setup:
 	python3 -m venv .venv
@@ -15,16 +18,13 @@ eda: data
 segments: data
 	$(PY) -m src.segmentation
 
-churn: data
-	$(PY) -m src.churn
-
 train: data
 	$(PY) -m src.churn
 
 targets: data
 	$(PY) -m src.targeting
 
-notebooks: segments
+notebooks: segments train
 	.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
 
 test:
