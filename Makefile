@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: setup data eda segments notebooks test lint
+.PHONY: setup data eda segments churn notebooks test lint
 
 setup:
 	python3 -m venv .venv
@@ -14,6 +14,9 @@ eda: data
 
 segments: data
 	$(PY) -m src.segmentation
+
+churn: data
+	$(PY) -m src.churn
 
 notebooks: segments
 	.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
