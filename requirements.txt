@@ -10,3 +10,4 @@ pyarrow
 pytest
 nbformat
 nbconvert
+shap

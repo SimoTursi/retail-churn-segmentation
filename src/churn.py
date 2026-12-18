@@ -4,16 +4,25 @@ Regola di base: tutto ciò che il modello vede (feature) viene da vendite
 precedenti alla data di taglio; l'etichetta guarda solo la finestra successiva.
 """
 
+import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
+from xgboost import XGBClassifier
 
-from src.data import INTERIM_DIR
-from src.features import compute_rfm
+from src.data import INTERIM_DIR, PROJECT_ROOT
+from src.features import CHURN_FEATURES, churn_features
 
 # 90° percentile dei giorni tra due acquisti consecutivi (148), arrotondato.
 CHURN_HORIZON_DAYS = 150
 # Chi non compra da più di un anno al taglio è già perso: non è un cliente
 # da trattenere ma da riconquistare, quindi resta fuori dalla popolazione.
 LOOKBACK_DAYS = 365
+SEED = 42
+# Quota di clienti contattabili con il budget: si misura il lift su questo 20%.
+TOP_FRAC = 0.2
 
 
 def _purchase_days(sales: pd.DataFrame) -> pd.DataFrame:
@@ -71,16 +80,96 @@ def churn_labels(
 
 def build_churn_dataset(
     sales: pd.DataFrame,
+    returns: pd.DataFrame,
     cutoff: pd.Timestamp,
     horizon_days: int = CHURN_HORIZON_DAYS,
     lookback_days: int = LOOKBACK_DAYS,
 ) -> pd.DataFrame:
     """Feature calcolate solo prima del taglio, più l'etichetta di churn."""
     labels = churn_labels(sales, cutoff, horizon_days, lookback_days)
-    features = compute_rfm(sales, cutoff)
+    features = churn_features(sales, returns, cutoff)
     data = features.loc[labels.index].join(labels)
     data.attrs["cutoff"] = str(pd.Timestamp(cutoff).date())
     return data
+
+
+def training_cutoffs(
+    first_cutoff: pd.Timestamp,
+    test_cutoff: pd.Timestamp,
+    horizon_days: int = CHURN_HORIZON_DAYS,
+) -> list[pd.Timestamp]:
+    """Tagli mensili da `first_cutoff`; l'etichetta di ognuno finisce prima del test."""
+    horizon = pd.Timedelta(days=horizon_days)
+    cutoffs = []
+    cutoff = pd.Timestamp(first_cutoff)
+    while cutoff + horizon <= test_cutoff:
+        cutoffs.append(cutoff)
+        cutoff = cutoff + pd.DateOffset(months=1)
+    return cutoffs
+
+
+def build_training_set(
+    sales: pd.DataFrame,
+    returns: pd.DataFrame,
+    cutoffs,
+    horizon_days: int = CHURN_HORIZON_DAYS,
+) -> pd.DataFrame:
+    """Un dataset per ogni taglio, impilati. Lo stesso cliente può comparire più
+    volte, con la sua situazione a date diverse."""
+    parts = [
+        build_churn_dataset(sales, returns, c, horizon_days).assign(cutoff=c)
+        for c in cutoffs
+    ]
+    return pd.concat(parts)
+
+
+def make_logistic() -> Pipeline:
+    """Regressione logistica su feature in scala log e standardizzate."""
+    return make_pipeline(
+        FunctionTransformer(np.log1p, feature_names_out="one-to-one"),
+        StandardScaler(),
+        LogisticRegression(max_iter=2000),
+    )
+
+
+def make_xgboost(max_depth: int = 2) -> XGBClassifier:
+    """Gradient boosting; la profondità 2 è la migliore sulla validazione."""
+    return XGBClassifier(
+        n_estimators=300,
+        max_depth=max_depth,
+        learning_rate=0.05,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        random_state=SEED,
+        n_jobs=1,
+    )
+
+
+def evaluate_scores(y, scores, top_frac: float = TOP_FRAC) -> dict:
+    """ROC-AUC, PR-AUC, Brier (solo se i punteggi sono probabilità) e,
+    contattando la quota `top_frac` di clienti con il punteggio più alto,
+    lift (quante volte meglio del caso) e recall (quota di churner presi)."""
+    y = np.asarray(y)
+    scores = np.asarray(scores, dtype=float)
+    k = max(1, int(round(len(y) * top_frac)))
+    top = np.argsort(-scores, kind="stable")[:k]
+    is_proba = scores.min() >= 0 and scores.max() <= 1
+    return {
+        "roc_auc": roc_auc_score(y, scores),
+        "pr_auc": average_precision_score(y, scores),
+        "brier": brier_score_loss(y, scores) if is_proba else np.nan,
+        "lift_top": y[top].mean() / y.mean(),
+        "recall_top": y[top].sum() / y.sum(),
+    }
+
+
+def cumulative_gains(y, scores) -> pd.DataFrame:
+    """Quota di churner presi contattando i clienti in ordine di punteggio."""
+    y = np.asarray(y)
+    order = np.argsort(-np.asarray(scores, dtype=float), kind="stable")
+    captured = np.concatenate([[0], np.cumsum(y[order])]) / y.sum()
+    contacted = np.arange(len(y) + 1) / len(y)
+    return pd.DataFrame({"contacted": contacted, "captured": captured})
 
 
 def horizon_sensitivity(
@@ -128,13 +217,26 @@ def temporal_cutoffs(
 
 
 def main() -> None:
+    """Allena il modello finale sui tagli mensili e lo valuta una volta sul test."""
     sales = pd.read_parquet(INTERIM_DIR / "sales.parquet")
-    for name, cutoff in zip(("train", "test"), temporal_cutoffs(sales), strict=True):
-        data = build_churn_dataset(sales, cutoff)
-        print(
-            f"{name}: taglio {cutoff.date()}, {len(data):,} clienti, "
-            f"churn {data['churned'].mean():.1%}"
-        )
+    returns = pd.read_parquet(INTERIM_DIR / "returns.parquet")
+    first_cutoff, test_cutoff = temporal_cutoffs(sales)
+    train = build_training_set(
+        sales, returns, training_cutoffs(first_cutoff, test_cutoff)
+    )
+    test = build_churn_dataset(sales, returns, test_cutoff)
+
+    scores = {"Baseline: recency": test["recency"].to_numpy(dtype=float)}
+    for name, factory in [("Logistica", make_logistic), ("XGBoost", make_xgboost)]:
+        model = factory().fit(train[CHURN_FEATURES], train["churned"])
+        scores[name] = model.predict_proba(test[CHURN_FEATURES])[:, 1]
+    metrics = pd.DataFrame(
+        {name: evaluate_scores(test["churned"], s) for name, s in scores.items()}
+    ).T
+    out = PROJECT_ROOT / "reports" / "churn_metrics.csv"
+    metrics.round(4).to_csv(out, index_label="modello")
+    print(f"Train: {len(train):,} righe; test al {test_cutoff.date()}: {len(test):,}")
+    print(metrics.round(3).to_string())
 
 
 if __name__ == "__main__":

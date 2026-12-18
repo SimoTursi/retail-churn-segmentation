@@ -1,0 +1,4 @@
+modello,roc_auc,pr_auc,brier,lift_top,recall_top
+Baseline: recency,0.7276,0.6632,,1.5799,0.3161
+Logistica,0.7794,0.7062,0.1906,1.6654,0.3332
+XGBoost,0.7779,0.7004,0.1948,1.6188,0.3238

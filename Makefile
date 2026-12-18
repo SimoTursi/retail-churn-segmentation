@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: setup data eda segments churn notebooks test lint
+.PHONY: setup data eda segments churn train notebooks test lint
 
 setup:
 	python3 -m venv .venv
@@ -16,6 +16,9 @@ segments: data
 	$(PY) -m src.segmentation
 
 churn: data
+	$(PY) -m src.churn
+
+train: data
 	$(PY) -m src.churn
 
 notebooks: segments
