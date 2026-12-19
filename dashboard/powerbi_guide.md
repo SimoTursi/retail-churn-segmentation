@@ -9,8 +9,8 @@ Le etichette del report vanno in inglese, come i CSV.
    come 5372 o come testo. Vai in *File > Opzioni e impostazioni > Opzioni > File corrente >
    Impostazioni internazionali* e imposta la lingua di importazione su **Inglese (Stati Uniti)**.
    Fallo prima di importare.
-2. **Mappe.** In *Opzioni > Globale > Sicurezza* attiva "Usa gli oggetti visivi Mappa e Mappa
-   colorata".
+2. **Mappe.** In *Opzioni > Globale > Sicurezza* attiva l'oggetto visivo Azure Maps (le mappe
+   Bing vengono convertite in Azure Maps all'apertura).
 3. **Tema.** *Visualizza > Temi > Cerca temi* e scegli `dashboard/theme.json`: sono gli stessi
    colori delle figure del README.
 
@@ -71,6 +71,14 @@ Tutte le relazioni sono uno-a-molti con filtro a direzione singola. `Dates`, `Co
 `segments_summary` sono le dimensioni. Nascondi le colonne chiave dalle tabelle dei fatti, così
 nei filtri si usano sempre quelle delle dimensioni.
 
+Eccezione: nelle tabelle dei clienti (pagine 3 e 4) segmento e paese vengono da
+`customers[segment]` e `customers[country]`, anche se nascoste. Con le colonne delle
+dimensioni la tabella incrocerebbe tre tabelle e mostrerebbe tutte le combinazioni.
+
+I nomi delle misure non possono coincidere con quelli di una colonna, in nessuna tabella e senza
+distinzione tra maiuscole e minuscole: per questo le misure si chiamano `Total Revenue`,
+`Total Orders` e `Customer Count` e non `Revenue`, `Orders` e `Customers`.
+
 Crea una tabella vuota per le misure (*Immetti dati*, chiamala `_Measures`) e metti lì tutte
 le misure che seguono.
 
@@ -79,16 +87,16 @@ le misure che seguono.
 ### Panoramica
 
 ```DAX
-Revenue = SUM ( sales_monthly[revenue] )
-Orders = SUM ( sales_monthly[orders] )
-Avg Order Value = DIVIDE ( [Revenue], [Orders] )
-Customers = COUNTROWS ( customers )
+Total Revenue = SUM ( sales_monthly[revenue] )
+Total Orders = SUM ( sales_monthly[orders] )
+Avg Order Value = DIVIDE ( [Total Revenue], [Total Orders] )
+Customer Count = COUNTROWS ( customers )
 Active Customers (month) = SUM ( sales_monthly[active_customers] )
 
-Revenue PY = CALCULATE ( [Revenue], SAMEPERIODLASTYEAR ( Dates[Date] ) )
-Revenue YoY % = DIVIDE ( [Revenue] - [Revenue PY], [Revenue PY] )
+Revenue PY = CALCULATE ( [Total Revenue], SAMEPERIODLASTYEAR ( Dates[Date] ) )
+Revenue YoY % = DIVIDE ( [Total Revenue] - [Revenue PY], [Revenue PY] )
 
-Scored Customers = CALCULATE ( [Customers], customers[is_active] = TRUE () )
+Scored Customers = CALCULATE ( [Customer Count], customers[is_active] = TRUE () )
 Predicted Churn Rate =
     CALCULATE ( AVERAGE ( customers[churn_probability] ), customers[is_active] = TRUE () )
 ```
@@ -124,8 +132,10 @@ RETURN
     )
 ```
 
-Nel grafico a linee metti `Customer Pct` sull'asse X (tipo *Continuo*, non categorico) e
-`Cumulative Revenue Share` sulla Y, con aggregazione "Non riepilogare" o Massimo.
+Per una curva di Pareto metti `Customer Pct` sull'asse X (tipo *Continuo*) e
+`Cumulative Revenue Share` sulla Y con aggregazione Massimo. Nel report finale la curva non c'è:
+le colonne restano nel modello, la concentrazione del fatturato si legge già dalle barre
+*Share of revenue by segment*.
 
 ### Rischio churn
 
@@ -136,24 +146,48 @@ Revenue at Risk = SUM ( customers[revenue_at_risk] )
 `revenue_at_risk` vale P(churn) × spesa attesa nei prossimi 12 mesi. È il fatturato che ci si
 aspetta di perdere, non il profitto.
 
-Per l'istogramma: clic destro su `churn_probability` > *Nuovo gruppo* > *Intervalli*, ampiezza
-0,1.
+**Istogramma: colonne calcolate in `customers`.** Una fascia numerica per ordinare e
+un'etichetta leggibile per l'asse.
+
+```DAX
+Churn Probability Bin =
+IF (
+    NOT ISBLANK ( customers[churn_probability] ),
+    ROUNDDOWN ( customers[churn_probability] * 10, 0 ) / 10
+)
+
+Churn Probability Band =
+VAR b = customers[Churn Probability Bin]
+RETURN
+    IF ( NOT ISBLANK ( b ), FORMAT ( b, "0.0" ) & "-" & FORMAT ( b + 0.1, "0.0" ) )
+```
+
+Ordina `Churn Probability Band` per `Churn Probability Bin` e nascondi `Churn Probability Bin`.
 
 ### Campagna con what-if
 
-*Modellazione > Nuovo parametro > Intervallo numerico*, con "Aggiungi filtro dei dati a questa
-pagina" attivo:
+*Modellazione > Nuovo parametro > Intervallo numerico*. I valori sono interi: il tasso di
+recupero è in punti percentuali, così lo slicer parte esattamente dal valore predefinito
+(con passo 0,05 Power BI produce valori come 0,15000000000000002).
 
-| Parametro | Min | Max | Incremento | Predefinito |
-| --- | --- | --- | --- | --- |
-| Recovery Rate | 0,05 | 0,50 | 0,05 | 0,20 |
-| Strong Offer Cost | 10 | 100 | 5 | 40 |
-| Light Offer Cost | 0 | 50 | 1 | 10 |
+| Parametro | Min | Max | Incremento | Predefinito | Formato |
+| --- | --- | --- | --- | --- | --- |
+| Recovery Rate | 5 | 50 | 5 | 20 | `0"%"` |
+| Strong Offer Cost | 10 | 100 | 5 | 40 | `£#,0` |
+| Light Offer Cost | 0 | 50 | 1 | 10 | `£#,0` |
 
-Power BI crea da solo le misure `Recovery Rate Value`, `Strong Offer Cost Value` e
-`Light Offer Cost Value`. Il resto replica `src/targeting.py`: margine 30%, l'offerta leggera
-recupera metà della forte, si sceglie l'offerta con il valore atteso più alto se è positivo, e
-a parità vince la forte.
+Power BI crea per ogni parametro una tabella con la colonna `Value` e una misura, che vanno
+corrette così:
+
+```DAX
+Recovery Rate Value = SELECTEDVALUE ( 'Recovery Rate'[Value], 20 ) / 100
+Strong Offer Cost Value = SELECTEDVALUE ( 'Strong Offer Cost'[Value], 40 )
+Light Offer Cost Value = SELECTEDVALUE ( 'Light Offer Cost'[Value], 10 )
+```
+
+Il resto replica `src/targeting.py`: margine 30%, l'offerta leggera recupera metà della forte,
+si sceglie l'offerta con il valore atteso più alto se è positivo, e a parità vince la forte.
+Le misure di parametro si leggono una volta, fuori dall'iteratore.
 
 ```DAX
 Margin = 0.30
@@ -163,12 +197,14 @@ Campaign Net Return =
 VAR r = [Recovery Rate Value]
 VAR cs = [Strong Offer Cost Value]
 VAR cl = [Light Offer Cost Value]
+VAR m = [Margin]
+VAR ls = [Light Recovery Share]
 RETURN
     SUMX (
         FILTER ( customers, customers[is_active] ),
-        VAR base = customers[churn_probability] * customers[clv_12m] * [Margin] * r
+        VAR base = customers[churn_probability] * customers[clv_12m] * m * r
         VAR evS = base - cs
-        VAR evL = base * [Light Recovery Share] - cl
+        VAR evL = base * ls - cl
         RETURN MAX ( 0, MAX ( evS, evL ) )
     )
 
@@ -176,45 +212,38 @@ Strong Offers =
 VAR r = [Recovery Rate Value]
 VAR cs = [Strong Offer Cost Value]
 VAR cl = [Light Offer Cost Value]
+VAR m = [Margin]
+VAR ls = [Light Recovery Share]
 RETURN
     COUNTROWS (
         FILTER (
             customers,
-            VAR base = customers[churn_probability] * customers[clv_12m] * [Margin] * r
+            VAR base = customers[churn_probability] * customers[clv_12m] * m * r
             VAR evS = base - cs
-            VAR evL = base * [Light Recovery Share] - cl
+            VAR evL = base * ls - cl
             RETURN customers[is_active] && evS > 0 && evS >= evL
         )
     ) + 0
 
 Light Offers =
-VAR r = [Recovery Rate Value]
-VAR cs = [Strong Offer Cost Value]
-VAR cl = [Light Offer Cost Value]
-RETURN
-    COUNTROWS (
-        FILTER (
-            customers,
-            VAR base = customers[churn_probability] * customers[clv_12m] * [Margin] * r
-            VAR evS = base - cs
-            VAR evL = base * [Light Recovery Share] - cl
-            RETURN customers[is_active] && evL > 0 && evL > evS
-        )
-    ) + 0
+-- come Strong Offers, con la condizione finale:
+--     customers[is_active] && evL > 0 && evL > evS
 
 Customers Contacted = [Strong Offers] + [Light Offers]
 Campaign Cost = [Strong Offers] * [Strong Offer Cost Value] + [Light Offers] * [Light Offer Cost Value]
 Campaign ROI = DIVIDE ( [Campaign Net Return], [Campaign Cost] )
 
 Recommended Action =
+VAR r = [Recovery Rate Value]
 VAR base =
-    SELECTEDVALUE ( customers[churn_probability] ) * SELECTEDVALUE ( customers[clv_12m] )
-        * [Margin] * [Recovery Rate Value]
+    SELECTEDVALUE ( customers[churn_probability] )
+        * SELECTEDVALUE ( customers[clv_12m] ) * [Margin] * r
 VAR evS = base - [Strong Offer Cost Value]
 VAR evL = base * [Light Recovery Share] - [Light Offer Cost Value]
 RETURN
     SWITCH (
         TRUE (),
+        NOT HASONEVALUE ( customers[customer_id] ), BLANK (),
         NOT SELECTEDVALUE ( customers[is_active] ), "Not scored",
         MAX ( evS, evL ) <= 0, "No action",
         evS >= evL, "Strong offer",
@@ -222,50 +251,69 @@ RETURN
     )
 ```
 
+`Recommended Action` è vuota quando nel contesto non c'è un solo cliente (per esempio nella
+riga del totale).
+
 **Controllo obbligatorio.** Con i valori predefiniti (20%, £40, £10) devi ottenere gli stessi
 numeri di Python. Se non tornano, c'è un errore nelle misure o nell'importazione, quasi sempre
 il punto decimale.
 
 | Recovery Rate | Strong | Light | Contattati | Costo | Ritorno netto |
 | --- | --- | --- | --- | --- | --- |
-| 0,20 | 64 | 990 | 1.054 | £12.460 | £8.441 |
-| 0,10 | | | 225 | | £1.427 |
-| 0,30 | | | 2.029 | | £22.011 |
+| 20 | 64 | 990 | 1.054 | £12.460 | £8.441 |
+| 10 | | | 225 | | £1.427 |
+| 30 | | | 2.029 | | £22.011 |
 
-I CSV arrotondano la probabilità a 4 decimali: al massimo un cliente al confine può cambiare
+I CSV arrotondano la probabilità a 4 decimali, quindi il report può dare £1 in più (£8.442 con i
+valori predefiniti, come nel report finale) e al massimo un cliente al confine può cambiare
 offerta.
 
-## 5. Le quattro pagine
+## 5. Le pagine
+
+Tutte le pagine hanno un titolo e una riga che spiega come leggerle e usarle.
+
+**0. About** (pagina iniziale)
+- Scopo del report e periodo dei dati.
+- Un riquadro per pagina con un pulsante *Open …* (azione *Navigazione pagina*).
+- Definizioni chiave (churn, churn probability, CLV 12m, revenue at risk, recovery rate) e
+  istruzioni d'uso.
 
 **1. Overview**
-- Schede KPI: `Revenue`, `Customers`, `Avg Order Value`, `Predicted Churn Rate`.
-- Linee: `Revenue` per `Dates[Month]`, con `Revenue PY` come seconda serie sullo stesso asse.
-- Mappa: `Countries[country]` con dimensione `Revenue`.
-- Filtri: anno e paese.
+- Slicer di anno e paese.
+- Schede KPI: `Total Revenue`, `Customer Count`, `Avg Order Value`, `Predicted Churn Rate`.
+- Linee: `Total Revenue` per `Dates[Month]`.
+- Mappa (Azure Maps): `Countries[country]` con dimensione `Total Revenue`.
+- Nota su dicembre 2011 parziale.
 
 **2. Segments**
-- Barre di `Customers` e `Revenue Share` per segmento: due grafici, mai due assi Y.
+- Barre di `Customer Count` e `Revenue Share` per segmento: due grafici, mai due assi Y.
 - Tabella del profilo RFM da `segments_summary`.
-- Curva di Pareto.
-- Drill-through: nella pagina 3 aggiungi `segment` al riquadro *Drill-through*. Così da un
-  segmento si va con clic destro alla lista dei suoi clienti.
+- Drill-through: nella pagina 3 c'è `segments_summary[segment]` nel riquadro *Drill-through*.
+  Da una barra si va con clic destro alla lista dei clienti del segmento.
 
 **3. Churn risk**
-- Istogramma delle probabilità.
+- Istogramma: `Churn Probability Band` sull'asse, `Customer Count` come valore, filtro
+  `is_active` = Vero.
 - Barre di `Revenue at Risk` per segmento.
-- Tabella dei clienti attivi: customer_id, segment, country, churn_probability, clv_12m,
-  revenue_at_risk e `Recommended Action`. Ordinala per revenue_at_risk e aggiungi un filtro
-  *Primi N* = 50.
+- Tabella dei clienti attivi: customer_id, segment, country, churn_probability, clv_12m e
+  revenue_at_risk, ordinata per revenue_at_risk con filtro *Primi N* = 50.
+- Pulsante *Back* per tornare alla pagina di partenza del drill-through.
+- Prima di salvare togli il filtro di drill-through rimasto attivo, altrimenti la pagina si
+  apre su un solo segmento.
 
 **4. Retention campaign**
-- I tre slicer dei parametri.
-- Schede: `Customers Contacted`, `Campaign Cost`, `Campaign Net Return`, `Campaign ROI`.
-- Barre di `Strong Offers` e `Light Offers`.
-- Tabella dei clienti con `Recommended Action`.
-- Una riga di testo che ricordi che il tasso di recupero è un'ipotesi, non un dato.
+- I tre slicer dei parametri, a tendina con selezione singola e intestazione nascosta.
+- Una nota che ricorda che tasso di recupero e costi sono ipotesi, non dati.
+- Schede: `Customers Contacted`, `Campaign Cost`, `Campaign Net Return`, `Campaign ROI`
+  (unità di visualizzazione: nessuna, così si legge £12,460 e non £12K).
+- Linee di `Campaign Net Return` e `Campaign Cost` per `'Recovery Rate'[Value]`: mostrano come
+  cambia il risultato al variare del tasso di recupero. In *Formato > Modifica interazioni*
+  lo slicer del tasso di recupero non filtra questo grafico.
+- Barre di `Strong Offers` e `Light Offers` per segmento.
+- Tabella dei clienti attivi con `Recommended Action`, ordinata per revenue_at_risk.
 
 ## 6. Da mettere nel repo
 
 - `dashboard/retail_churn.pbix`
-- uno screenshot per pagina in `dashboard/screenshots/` (`01_overview.png` …)
-- facoltativo: *File > Esporta > PDF* in `dashboard/retail_churn.pdf`
+- `dashboard/retail_churn.pdf`: *File > Esporta > PDF*, una pagina per pagina del report
+- `dashboard/theme.json`, se cambia il tema
