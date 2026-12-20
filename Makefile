@@ -1,9 +1,9 @@
 PY := .venv/bin/python
 
 # Riproduce tutto: dati puliti, segmenti, modello, offerte, notebook e figure.
-all: targets dashboard sql notebooks test
+all: targets dashboard sql media notebooks test
 
-.PHONY: all setup data eda segments train targets dashboard sql notebooks test lint
+.PHONY: all setup data eda segments train targets dashboard sql media notebooks test lint
 
 setup:
 	python3 -m venv .venv
@@ -29,6 +29,10 @@ dashboard: segments targets
 
 sql:
 	$(PY) -m src.sql_runner
+	$(PY) -m src.cohort_figure
+
+media:
+	$(PY) -m src.readme_media
 
 notebooks: segments train
 	.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
