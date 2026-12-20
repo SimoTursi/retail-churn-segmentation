@@ -279,14 +279,26 @@ Tutte le pagine hanno un titolo e una riga che spiega come leggerle e usarle.
   istruzioni d'uso.
 
 **1. Overview**
-- Slicer di anno e paese.
-- Schede KPI: `Total Revenue`, `Customer Count`, `Avg Order Value`, `Predicted Churn Rate`.
-- Linee: `Total Revenue` per `Dates[Month]`.
-- Mappa (Azure Maps): `Countries[country]` con dimensione `Total Revenue`.
+- Slicer di anno (a tendina) e paese, salvati senza selezione. Country filtra tutta la
+  pagina; Year filtra solo le misure di fatturato (`Total Revenue`, `Avg Order Value`, la
+  linea), perché `customers` non è collegata a `Dates`: `Customer Count` e
+  `Predicted Churn Rate` coprono sempre l'intero periodo. Il testo della pagina lo dice.
+- Schede KPI: `Total Revenue` (in milioni, due decimali), `Customer Count`,
+  `Avg Order Value`, `Predicted Churn Rate` con etichetta "Predicted churn (150 days)".
+- Linee per `Dates[Month]`: `Total Revenue` ("Revenue") e `Revenue PY` ("Same month,
+  previous year"), stesso asse. `Revenue PY` è vuota fino a novembre 2010, perché i dati
+  partono da dicembre 2009.
+- Barre orizzontali di `Total Revenue` per `Countries[country]`, filtro *Primi N* = 10 per
+  `Total Revenue`, ordine decrescente, etichette dei dati attive (il Regno Unito domina e
+  senza etichette gli altri paesi non si leggono). Sostituiscono la mappa, che nell'export
+  PDF restava vuota.
 - Nota su dicembre 2011 parziale.
+- Valori senza filtri: Revenue £16,467,074; Customers 5,839; Avg order value £453.28;
+  Predicted churn 40.3%.
 
 **2. Segments**
-- Barre di `Customer Count` e `Revenue Share` per segmento: due grafici, mai due assi Y.
+- Barre di `Customer Count` e `Revenue Share` per segmento: due grafici, mai due assi Y,
+  allineati ai margini della tabella e senza titoli tecnici sugli assi.
 - Tabella del profilo RFM da `segments_summary`.
 - Drill-through: nella pagina 3 c'è `segments_summary[segment]` nel riquadro *Drill-through*.
   Da una barra si va con clic destro alla lista dei clienti del segmento.
@@ -298,6 +310,9 @@ Tutte le pagine hanno un titolo e una riga che spiega come leggerle e usarle.
 - Tabella dei clienti attivi: customer_id, segment, country, churn_probability, clv_12m e
   revenue_at_risk, ordinata per revenue_at_risk con filtro *Primi N* = 50.
 - Pulsante *Back* per tornare alla pagina di partenza del drill-through.
+- Senza filtri: Revenue at risk per segmento Slipping £379,031, Best customers £364,414,
+  Recent, occasional £286,555, Lost £135,038 (totale £1,165,038); primo cliente 15749
+  (£13,349.90).
 - Prima di salvare togli il filtro di drill-through rimasto attivo, altrimenti la pagina si
   apre su un solo segmento.
 
